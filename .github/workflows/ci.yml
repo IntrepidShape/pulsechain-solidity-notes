@@ -1,0 +1,55 @@
+name: ci
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+env:
+  FOUNDRY_PROFILE: ci
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+
+      - name: forge build --sizes
+        run: forge build --sizes
+
+      - name: forge test
+        run: forge test -vvv
+
+      - name: forge fmt --check
+        run: forge fmt --check
+
+      - name: Coverage report
+        run: |
+          forge coverage --report lcov
+          # Enforce ≥85% line coverage. Slightly lower than the
+          # Pre-Audit Hardening Pack's 90% gate because this repo
+          # mixes contracts with operational scripts; tighten as the
+          # contract surface grows.
+          pct=$(awk -F'[ %]' '/^TOTAL/ {print $4}' coverage.lcov 2>/dev/null || echo 0)
+          echo "Coverage: $pct%"
+          if [ "$(printf '%.0f' "$pct")" -lt 85 ]; then
+            echo "::error::Coverage $pct% is below the 85% threshold."
+            exit 1
+          fi
+
+  static-analysis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: crytic/slither-action@v0.4.0
+        with:
+          fail-on: medium
+          slither-args: --filter-paths "test|lib|script"
